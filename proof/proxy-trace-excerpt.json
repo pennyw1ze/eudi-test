@@ -1,0 +1,38 @@
+[
+ {
+  "artifact": "Key binding JWT for query 'degree'",
+  "actor": "wallet",
+  "storage": "TEE (remote device)",
+  "summary": "Holder 'phone-b (A53)' signed the proof of possession and returned it to the proxy; the de"
+ },
+ {
+  "artifact": "Key binding JWT for query 'pid'",
+  "actor": "wallet",
+  "storage": "STRONGBOX (remote device)",
+  "summary": "Holder 'phone-a (S24)' signed the proof of possession and returned it to the proxy; the de"
+ },
+ {
+  "artifact": "Verifiable presentation",
+  "actor": "verifier",
+  "storage": "",
+  "summary": "Verifier ACCEPTED the pooled presentation: the issuer signatures, the disclosed-claim dige"
+ },
+ {
+  "artifact": "Key binding JWT for query 'degree'",
+  "actor": "wallet",
+  "storage": "TEE (remote device)",
+  "summary": "Holder 'phone-b (A53)' signed the proof of possession and returned it to the proxy; the de"
+ },
+ {
+  "artifact": "Key binding JWT for query 'pid'",
+  "actor": "wallet",
+  "storage": "STRONGBOX (remote device)",
+  "summary": "Holder 'phone-a (S24)' signed the proof of possession and returned it to the proxy; the de"
+ },
+ {
+  "artifact": "Verifiable presentation",
+  "actor": "verifier",
+  "storage": "",
+  "summary": "Verifier ACCEPTED the pooled presentation: the issuer signatures, the disclosed-claim dige"
+ }
+]

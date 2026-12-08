@@ -686,42 +686,17 @@ class PresentationService(
         requestedPaths: List<DcqlClaimPath>,
         audience: String,
         nonce: String,
-    // DefaultSdJwtOps is the operations bundle that can parse an unverified SD-JWT;
-    // NimbusSdJwtOps only contributes the key binding JWT builder, which is not tied
-    // to a JWT representation.
-    ): String = with(DefaultSdJwtOps) {
-        val issued = unverifiedIssuanceFrom(raw).getOrThrow()
-
-        // An empty query means "disclose everything".
-        val query = requestedPaths.mapNotNull { it.toSdJwt() }.toSet()
-        val presentation = issued.present(query)
-            ?: error("The stored credential cannot satisfy the requested claims")
-
-        val buildKbJwt = NimbusSdJwtOps.kbJwtIssuer(
-            signer = ECDSASigner(deviceKey),
-            signAlgorithm = JWSAlgorithm.ES256,
-            publicKey = deviceKey.toPublicJWK(),
-        ) {
-            audience(audience)
-            claim("nonce", nonce)
-            issueTime(Date())
-        }
-
-        presentation.serializeWithKeyBinding(buildKbJwt).getOrThrow()
-    }
-
-    /** The two libraries model claim paths identically but in separate types. */
-    private fun DcqlClaimPath.toSdJwt(): SdJwtClaimPath? {
-        val elements = value.map { element ->
-            when (element) {
-                is DcqlClaimPathElement.Claim -> SdJwtClaimPathElement.Claim(element.name)
-                is DcqlClaimPathElement.ArrayElement -> SdJwtClaimPathElement.ArrayElement(element.index)
-                DcqlClaimPathElement.AllArrayElements -> SdJwtClaimPathElement.AllArrayElements
-            }
-        }
-        val head = elements.firstOrNull() ?: return null
-        return SdJwtClaimPath(head, *elements.drop(1).toTypedArray())
-    }
+    ): String = buildKbSdJwtPresentation(
+        // In-process presentation: the same unit holds the credential and signs the key
+        // binding, so the signer is a local ECDSASigner over the device private key. The
+        // distributed pooling proxy calls the shared builder with a RemoteKbSigner instead.
+        kbSigner = ECDSASigner(deviceKey),
+        kbPublicKey = deviceKey.toPublicJWK(),
+        raw = raw,
+        requestedPaths = requestedPaths,
+        audience = audience,
+        nonce = nonce,
+    )
 
     /** Exposed so the console can show what a credential query is asking for. */
     fun describe(query: CredentialQuery): String =

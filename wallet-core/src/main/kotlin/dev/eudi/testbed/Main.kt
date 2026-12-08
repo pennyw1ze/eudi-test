@@ -13,24 +13,39 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.serialization.json.*
 
-private val session = SessionLog()
-private val sink = TraceSink(session)
-private val crypto = CryptoSink(session)
-private val scanner = CryptoScanner(crypto)
-private val registry = Registry(crypto)
-private val verifierDriver = VerifierDriver(sink)
-private val linkingIssuer = LinkingIssuer(
-    crypto,
-    trustedRoots = listOf(AttestationAuthority.platform.root),
-    policy = AttestationPolicy(trustedApps = setOf(AttestationAuthority.TESTBED_WALLET_APP)),
-)
-private val linkingVerifier = LinkingVerifier(listOf(linkingIssuer.trustedJwk()), crypto)
-private val issuanceService = IssuanceService(sink, scanner, registry)
-private val presentationService =
+// Lazily initialised so the pooling-attack container roles (ROLE=user / ROLE=proxy), which
+// build their own state, do not also stand up a full registry, wallet unit and key set.
+private val session by lazy { SessionLog() }
+private val sink by lazy { TraceSink(session) }
+private val crypto by lazy { CryptoSink(session) }
+private val scanner by lazy { CryptoScanner(crypto) }
+private val registry by lazy { Registry(crypto) }
+private val verifierDriver by lazy { VerifierDriver(sink) }
+private val linkingIssuer by lazy {
+    LinkingIssuer(
+        crypto,
+        trustedRoots = listOf(AttestationAuthority.platform.root),
+        policy = AttestationPolicy(trustedApps = setOf(AttestationAuthority.TESTBED_WALLET_APP)),
+    )
+}
+private val linkingVerifier by lazy { LinkingVerifier(listOf(linkingIssuer.trustedJwk()), crypto) }
+private val issuanceService by lazy { IssuanceService(sink, scanner, registry) }
+private val presentationService by lazy {
     PresentationService(sink, crypto, scanner, registry, verifierDriver, linkingIssuer, linkingVerifier)
-private val statusService = StatusService(registry)
+}
+private val statusService by lazy { StatusService(registry) }
 
 fun main() {
+    when (Env.role) {
+        "user" -> runUserAgent()
+        "proxy" -> runPoolingProxy()
+        "mockdevice" -> runMockDevice()
+        "cresta" -> runCresta()
+        else -> runTestbed()
+    }
+}
+
+private fun runTestbed() {
     val info = session.info()
     println()
     println("  EUDI testbed listening on  ->  http://localhost:${Env.port}")

@@ -284,6 +284,50 @@ class WalletKeys(
     }
 
     /**
+     * A proof signer for issuance where the device key lives on a remote device (another
+     * container or a real phone). The key attestation is minted here — over the device's
+     * PUBLIC key, signed by this wallet's provider key (the reference issuer trusts all
+     * providers) — but the proof signature itself is produced by the device from the raw
+     * signing input. The credential is thereby bound (`cnf`) to a key whose private half the
+     * host never holds, which is exactly the pooling setup with a real Secure Element.
+     */
+    fun remoteDeviceProofSigner(
+        devicePublicKey: ECKey,
+        signDer: (ByteArray) -> ByteArray,
+        nonce: String? = null,
+        keyStorageStatus: KeyStorageStatusEntry,
+        flowId: String? = null,
+    ): Signer<KeyAttestationJWT> {
+        val attestation = keyAttestation(nonce, keyStorageStatus, flowId, attestedKeys = listOf(devicePublicKey))
+        if (flowId != null) {
+            crypto?.record(
+                flowId = flowId,
+                operation = "sign",
+                actor = "wallet",
+                artifact = "Credential request proof (JWT)",
+                summary = "Wallet proves control of the device key the credential will be bound to — but the " +
+                    "proof is signed on the remote device, over the issuer's nonce; the host never holds the key",
+                algorithm = "ES256",
+                binds = buildMap {
+                    if (nonce != null) put("issuer nonce (c_nonce)", nonce)
+                    put("device key", devicePublicKey.computeThumbprint().toString())
+                    put("signed by", "remote device")
+                },
+                onWire = "sealed inside the encrypted credential request",
+                walletUnitId = unitId,
+            )
+        }
+        return object : Signer<KeyAttestationJWT> {
+            override val javaAlgorithm: String = JAVA_SIGNING_ALGORITHM
+            override suspend fun acquire(): SignOperation<KeyAttestationJWT> {
+                val sign = SignFunction { input -> withContext(Dispatchers.IO) { signDer(input) } }
+                return SignOperation(sign, attestation)
+            }
+            override suspend fun release(signOperation: SignOperation<KeyAttestationJWT>?) = Unit
+        }
+    }
+
+    /**
      * A fresh batch of device keys for unlinkable batch issuance.
      *
      * Each credential copy the issuer returns is bound to a distinct one of these; index 0

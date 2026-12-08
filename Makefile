@@ -172,6 +172,46 @@ stop: ## stop a running testbed (frees port 4000)
 build: ## compile the wallet without running it
 	cd wallet-core && ./gradlew --quiet build -x test
 
+## ---------------------------------------------------------------- pooling attack
+
+.PHONY: pooling-up
+pooling-up: ## build + start the distributed pooling attack (proxy + 2 user agents); needs `make up` first
+	@curl -ksf -o /dev/null https://localhost/verifier/ui/presentations 2>/dev/null || \
+	  curl -ksf -o /dev/null https://localhost/pid-issuer/.well-known/openid-credential-issuer || { \
+	    echo "The reference stack is not answering on https://localhost — run 'make up' first."; exit 1; }
+	$(COMPOSE) --profile pooling up -d --build
+	@echo "Proxy on :4300, user agents on :4201/:4202. Run 'make pooling-demo' to execute the attack."
+
+.PHONY: pooling-demo
+pooling-demo: ## run the pooling attack end to end and print the verdict
+	@bash scripts/pooling-attack.sh
+
+.PHONY: pooling-logs
+pooling-logs: ## tail logs of the pooling containers
+	$(COMPOSE) --profile pooling logs -f --tail=80 $(S)
+
+.PHONY: pooling-down
+pooling-down: ## stop the pooling containers
+	$(COMPOSE) --profile pooling down
+
+## ---------------------------------------------------------------- CRESTA, realistic test
+
+CRESTA_TRUST_PORT ?= 4600
+
+.PHONY: cresta-up
+cresta-up: ## start the stack with the issuer asking the CRESTA runner which Wallet Providers to trust
+	ISSUER_TRUST_SERVICEURL=http://host.docker.internal:$(CRESTA_TRUST_PORT)/trust $(MAKE) --no-print-directory up
+
+.PHONY: cresta
+cresta: ## realistic CRESTA test with emulated WSCDs (after make cresta-up)
+	cd wallet-core && ROLE=cresta CRESTA_WSCD=soft CRESTA_TRUST_PORT=$(CRESTA_TRUST_PORT) ./gradlew --quiet run
+
+.PHONY: cresta-phone
+cresta-phone: ## realistic CRESTA test with the USB phone as WSCD (after make cresta-up)
+	bash scripts/cresta-phone.sh start
+	cd wallet-core && ROLE=cresta CRESTA_WSCD=phone CRESTA_TRUST_PORT=$(CRESTA_TRUST_PORT) ./gradlew --quiet run; \
+	  status=$$?; cd .. && bash scripts/cresta-phone.sh stop; exit $$status
+
 .PHONY: help
 help: ## list targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) \

@@ -30,6 +30,12 @@ class VerifierDriver(private val sink: TraceSink) {
         dcqlQuery: JsonObject,
         nonce: String,
         verifier: VerifierRef,
+        /**
+         * PEM certificates the verifier trusts as issuers for this transaction only, in place
+         * of its configured trust (the reference verifier's `issuer_chain`). Null keeps the
+         * verifier's own configuration.
+         */
+        issuerChainPem: String? = null,
     ): InitTransactionResponse {
         sink.step(flowId, "Relying party '${verifier.label}' opens a presentation transaction", actor = "verifier")
 
@@ -40,6 +46,7 @@ class VerifierDriver(private val sink: TraceSink) {
                 buildJsonObject {
                     put("dcql_query", dcqlQuery)
                     put("nonce", nonce)
+                    if (issuerChainPem != null) put("issuer_chain", issuerChainPem)
                     put("jar_mode", "by_reference")
                     put("request_uri_method", "get")
                     put("response_mode", "direct_post")

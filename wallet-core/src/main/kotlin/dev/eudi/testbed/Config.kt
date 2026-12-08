@@ -22,6 +22,36 @@ object Env {
     /** Port the testbed (API + console UI) listens on. */
     val port: Int = env("TESTBED_PORT")?.toInt() ?: 4000
 
+    /**
+     * Which process this is. Empty (the default) runs the ordinary testbed with the console.
+     * "user" runs a single-holder user agent and "proxy" runs the pooling proxy — the two
+     * container roles of the distributed pooling attack (Attack A).
+     */
+    val role: String = env("ROLE")?.lowercase()?.trim() ?: ""
+
+    /** A human label for a user-agent container, shown in its trace and its contributions. */
+    val agentLabel: String = env("AGENT_LABEL") ?: "user agent"
+
+    /** User agents the pooling proxy enrolls from with /enroll-all (comma-separated base URLs). */
+    val userAgents: List<String> = (env("USER_AGENTS") ?: "")
+        .split(",").map { it.trim() }.filter { it.isNotBlank() }
+
+    /** The proxy WebSocket a signing device (phone or mock) dials in on. */
+    val proxyWsUrl: String = env("PROXY_WS_URL") ?: "ws://127.0.0.1:4300/ws/agent"
+
+    /** Security level a mock device reports (a real phone reports STRONGBOX or TEE). */
+    val deviceSecurityLevel: String = env("DEVICE_SECURITY_LEVEL") ?: "SOFTWARE"
+
+    /** Which credential a signing device asks the proxy to provision against its key. */
+    val mockCredentialConfig: String = env("CREDENTIAL_CONFIG") ?: "eu.europa.ec.eudi.pid_vc_sd_jwt"
+
+    /**
+     * When true, a user agent treats each proof-of-possession as requiring explicit user
+     * authorisation (modelling the wallet's user-auth gate). The default auto-approves so the
+     * experiment runs unattended; either way the private key never leaves the agent.
+     */
+    val signConsentManual: Boolean = (env("SIGN_CONSENT") ?: "auto").equals("manual", ignoreCase = true)
+
     /** Single origin the whole stack is published under by the gateway. */
     val publicOrigin: String = env("PUBLIC_ORIGIN") ?: "https://localhost"
 

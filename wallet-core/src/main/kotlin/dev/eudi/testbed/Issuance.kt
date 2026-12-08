@@ -112,8 +112,15 @@ class IssuanceService(
         ),
     )
 
-    suspend fun issue(request: IssuanceRequest): IssuanceResult {
+    suspend fun issue(
+        request: IssuanceRequest,
+        deviceKey: RemoteDeviceKey? = null,
+        binding: WscdBinding? = null,
+    ): IssuanceResult {
         val flowId = "iss-${UUID.randomUUID().toString().take(8)}"
+        if ((deviceKey != null || binding != null) && !request.autoLogin) {
+            error("Device-bound issuance requires autoLogin (the browser redirect path is not wired for it)")
+        }
         val unit = registry.walletUnit(request.walletUnitId)
         val issuerRef = registry.issuer(request.issuerId)
         val client = tracedHttpClient(flowId, sink, withCookies = true, scanner = scanner, walletUnitId = unit.id)
@@ -172,6 +179,8 @@ class IssuanceService(
                 serverState = callback.state ?: prepared.state,
                 client = client,
                 copies = request.copies,
+                deviceKey = deviceKey,
+                binding = binding,
             )
 
             IssuanceResult(
@@ -284,6 +293,8 @@ class IssuanceService(
         serverState: String,
         client: HttpClient,
         copies: Int,
+        deviceKey: RemoteDeviceKey? = null,
+        binding: WscdBinding? = null,
     ): List<StoredCredential> = with(issuer) {
         sink.step(flowId, "Exchanging authorisation code for an access token", actor = "authorization-server")
         val authorized = with(prepared) {
@@ -293,12 +304,30 @@ class IssuanceService(
         // One device key per requested copy. A single copy reuses the unit's device key
         // (keeping single issuance unchanged); a batch generates distinct keys, the first of
         // which also signs the proof. The issuer mints one credential per attested key.
-        val batchSize = copies.coerceAtLeast(1)
+        // A remote device holds its own single key; batch issuance does not apply there.
+        // A WSCD binding generates the whole batch in the WSCD, under its attest key.
+        val batchSize = if (deviceKey != null) 1 else copies.coerceAtLeast(1)
         val deviceKeys =
-            if (batchSize == 1) listOf(unit.keys.deviceKey)
+            if (binding != null) binding.newKeys(batchSize)
+            else if (deviceKey != null) listOf(deviceKey.publicKey)
+            else if (batchSize == 1) listOf(unit.keys.deviceKey)
             else unit.keys.newDeviceKeyBatch(batchSize)
 
-        if (batchSize > 1) {
+        if (binding != null) {
+            sink.step(
+                flowId,
+                "Requesting $batchSize credential copies bound to keys generated in WSCD '${binding.label}'; " +
+                    "the Wallet Provider attests them in one KA and the proof is signed in the WSCD",
+                actor = "issuer",
+            )
+        } else if (deviceKey != null) {
+            sink.step(
+                flowId,
+                "Requesting a credential bound to a remote device key (${deviceKey.securityLevel}); " +
+                    "the key-binding proof will be signed on the device",
+                actor = "issuer",
+            )
+        } else if (batchSize > 1) {
             sink.step(
                 flowId,
                 "Requesting $batchSize credential copies, each bound to a distinct device key (batch issuance)",
@@ -311,7 +340,13 @@ class IssuanceService(
         // so it is taken here rather than reused across flows.
         val proof = ProofSpecification.JwtProof { nonce, _ ->
             val status = keyStorageStatus.take(client, flowId)
-            unit.keys.proofSigner(nonce?.value, status, flowId, deviceKeys)
+            if (binding != null) {
+                wscdProofSigner(binding, deviceKeys, nonce?.value, status, flowId)
+            } else if (deviceKey != null) {
+                unit.keys.remoteDeviceProofSigner(deviceKey.publicKey, deviceKey::signDer, nonce?.value, status, flowId)
+            } else {
+                unit.keys.proofSigner(nonce?.value, status, flowId, deviceKeys)
+            }
         }
 
         val (_, outcome) = with(authorized) {
@@ -352,6 +387,32 @@ class IssuanceService(
             }
 
             is SubmissionOutcome.Failed -> error("Issuer rejected the request: ${outcome.error}")
+        }
+    }
+
+    /**
+     * The proof signer of a WSCD-bound batch: the KA comes from the Wallet Provider (over the
+     * public keys, with the issuer's nonce), the proof signature from the WSCD, with the first
+     * key of the batch, as the issuer verifies it against `attested_keys[0]`.
+     */
+    private fun wscdProofSigner(
+        binding: WscdBinding,
+        keys: List<com.nimbusds.jose.jwk.ECKey>,
+        nonce: String?,
+        status: KeyStorageStatusEntry,
+        flowId: String,
+    ): Signer<KeyAttestationJWT> {
+        val attestation = binding.keyAttestation(keys, nonce, status)
+        sink.step(flowId, "Wallet Provider attested ${keys.size} key(s) of WSCD '${binding.label}' in one KA", actor = "wallet-provider")
+        return object : Signer<KeyAttestationJWT> {
+            override val javaAlgorithm: String = "SHA256withECDSA"
+            override suspend fun acquire(): SignOperation<KeyAttestationJWT> {
+                val sign = SignFunction { input ->
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { binding.signDer(keys.first(), input) }
+                }
+                return SignOperation(sign, attestation)
+            }
+            override suspend fun release(signOperation: SignOperation<KeyAttestationJWT>?) = Unit
         }
     }
 

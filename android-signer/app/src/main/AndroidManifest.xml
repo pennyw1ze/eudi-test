@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+      Cleartext is allowed so tier 2 can use ws:// to 127.0.0.1 over `adb reverse` (USB, no
+      internet). Tier 3 uses wss:// and does not rely on this. This is a research tool, not a
+      shipping app.
+    -->
+    <application
+        android:label="EUDI Pooling Signer"
+        android:usesCleartextTraffic="true"
+        android:allowBackup="false">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

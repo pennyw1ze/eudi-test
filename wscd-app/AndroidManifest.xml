@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.eudi.wscd"
+    android:versionCode="1"
+    android:versionName="1.0">
+
+    <uses-sdk android:minSdkVersion="31" android:targetSdkVersion="35" />
+
+    <!-- The host reaches the WSCD through `adb forward`, i.e. a socket on the device's
+         loopback interface; opening any socket needs this permission. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application android:label="EUDI WSCD" android:debuggable="true" android:allowBackup="false" />
+
+    <!-- The WSCD runs as an instrumentation, which keeps its process alive (and out of the
+         cached-app freezer) for as long as `am instrument -w` runs, with no UI. -->
+    <instrumentation android:name="dev.eudi.wscd.WscdInstrumentation"
+        android:targetPackage="dev.eudi.wscd" />
+</manifest>

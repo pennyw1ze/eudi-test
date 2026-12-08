@@ -149,6 +149,12 @@ services:
       JAVA_TOOL_OPTIONS: ${ISSUER_HEAP}
       ISSUER_PUBLICURL: ${PUBLIC_ORIGIN}/pid-issuer
       ISSUER_AUTHORIZATIONSERVER_PUBLICURL: ${PUBLIC_ORIGIN}/idp/realms/pid-issuer-realm
+      # Trust Validator Service for Wallet Providers. Empty (the default), the issuer trusts
+      # every Wallet Provider. `make cresta-up` points it at the CRESTA runner, which trusts
+      # only the Wallet Provider of the realistic test (see wallet-core Cresta.kt).
+      ISSUER_TRUST_SERVICEURL: ${ISSUER_TRUST_SERVICEURL:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks: [eudi]
 
   # =====================================================================
@@ -179,6 +185,9 @@ services:
       VERIFIER_ATTESTATIONCLASSIFICATIONS_PID_DOCTYPES_0: eu.europa.ec.eudi.pid.1
       VERIFIER_ATTESTATIONCLASSIFICATIONS_QEAA_DOCTYPES_0: org.iso.18013.5.1.mDL
       VERIFIER_ATTESTATIONCLASSIFICATIONS_QEAA_VCTS_0: urn:eu.europa.ec.eudi:learning:credential:1
+      # CRESTA's binding attestation, an EAA issued by the Binding Attestation Issuer.
+      VERIFIER_ATTESTATIONCLASSIFICATIONS_EAA_0_USECASE: binding-attestation
+      VERIFIER_ATTESTATIONCLASSIFICATIONS_EAA_0_VCTS_0: urn:eudi:binding-attestation:1
       VERIFIER_ACCESS_CERTIFICATE_SIGNING_ALGORITHM: ES512
       VERIFIER_ACCESS_CERTIFICATE_KEYSTORE: file:///certs/keystore.jks
       VERIFIER_ACCESS_CERTIFICATE_KEYSTORE_TYPE: jks
@@ -198,3 +207,64 @@ services:
       DOMAIN_NAME: ""
       HOST_API: ${PUBLIC_ORIGIN}/verifier
     networks: [eudi]
+
+  # =====================================================================
+  # POOLING ATTACK (Attack A) - distributed proxy + two user agents
+  # =====================================================================
+  # Each role runs as its own container from one wallet image, selected by ROLE. The proxy
+  # holds two users' credentials and talks to the verifier; each user agent holds one device
+  # private key and only signs proofs of possession when the proxy asks.
+  #
+  # Host networking on purpose: the reference issuer/verifier publish absolute https://localhost
+  # URLs in their metadata, so these containers must see https://localhost as the gateway,
+  # exactly as the host wallet does. It also lets the proxy reach the agents on 127.0.0.1.
+  # Bring the reference stack up first (make up); then `make pooling-up`.
+  pooling-user-a:
+    profiles: ["pooling"]
+    build:
+      context: ./wallet-core
+    image: eudi-wallet-core:local
+    container_name: eudi-pooling-user-a
+    network_mode: host
+    environment:
+      ROLE: user
+      AGENT_LABEL: "user-a (Anna Bianchi, PID)"
+      TESTBED_PORT: "4201"
+      AUTO_LOGIN_USER: abianchi
+      SESSION_ROOT: /app/runs/pooling-user-a
+    volumes:
+      - ./runs:/app/runs
+    restart: unless-stopped
+
+  pooling-user-b:
+    profiles: ["pooling"]
+    build:
+      context: ./wallet-core
+    image: eudi-wallet-core:local
+    container_name: eudi-pooling-user-b
+    network_mode: host
+    environment:
+      ROLE: user
+      AGENT_LABEL: "user-b (Jan Kowalski, degree)"
+      TESTBED_PORT: "4202"
+      AUTO_LOGIN_USER: jkowalski
+      SESSION_ROOT: /app/runs/pooling-user-b
+    volumes:
+      - ./runs:/app/runs
+    restart: unless-stopped
+
+  pooling-proxy:
+    profiles: ["pooling"]
+    build:
+      context: ./wallet-core
+    image: eudi-wallet-core:local
+    container_name: eudi-pooling-proxy
+    network_mode: host
+    environment:
+      ROLE: proxy
+      TESTBED_PORT: "4300"
+      USER_AGENTS: "http://127.0.0.1:4201,http://127.0.0.1:4202"
+      SESSION_ROOT: /app/runs/pooling-proxy
+    volumes:
+      - ./runs:/app/runs
+    restart: unless-stopped

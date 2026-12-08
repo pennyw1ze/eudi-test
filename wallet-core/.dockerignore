@@ -1,0 +1,6 @@
+# Keep the build context small and reproducible: never ship host build output.
+build/
+.gradle/
+.kotlin/
+bin/
+*.log
